@@ -66,6 +66,8 @@ public final class StreamService extends Service {
     private static final int SILENCE_PROBE_MS = 3000;
     /** How long the probe lets the phone play out loud while it listens for capture to return. */
     private static final long PROBE_LISTEN_MS = 600;
+    /** Capture must carry this much audio in a row before a probe counts it as back. One chunk is not enough: a stray click or the last buffered sound fooled it. */
+    private static final int PROBE_CONFIRM_MS = 300;
     /** isMusicActive is a binder call; the silence check needs it a few times a second at most. */
     private static final long MUSIC_ACTIVE_POLL_MS = 500;
     /** A phone control the laptop has not confirmed by then is taken back on screen. */
@@ -218,6 +220,8 @@ public final class StreamService extends Service {
     private boolean heardWhileSilenced;
     /** A probe found the playing app blocks capture; probe again only after audio has been heard. */
     private boolean probedBlocked;
+    /** Audio in a row this probe has heard with the phone audible. */
+    private int probeHeardMs;
     private boolean musicActive;
     private long musicActiveAt;
     /** When the phone was silenced: audio read just after that may still be from before it. */
@@ -767,13 +771,15 @@ public final class StreamService extends Service {
         int v = savedVolume;
         if (v <= 0 || silenceBroken) return 0;
         probing = true;
+        probeHeardMs = 0;
         Log.i(TAG, "capture silent while media plays; probing with the phone audible");
         try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); } catch (RuntimeException ignored) {}
         return SystemClock.uptimeMillis() + PROBE_LISTEN_MS;
     }
 
     private void probeStep(boolean zero, long until) {
-        if (!zero) {
+        probeHeardMs = zero ? 0 : probeHeardMs + CHUNK_MS;
+        if (probeHeardMs >= PROBE_CONFIRM_MS) {
             endProbe(true);
         } else if (SystemClock.uptimeMillis() >= until) {
             endProbe(false);
